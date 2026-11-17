@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-17
+
+### Added
+- **s3**: `putObject` stores binary objects (for example a generated workbook) with a content type.
+- **redis**: `createRedisClient` and a generic `createWorkerRuntime` (singleton lock, heartbeat, recovery hook, graceful shutdown).
+- **http**: `startApi` listens and shuts down gracefully.
+- **sql**: `createSqlPool`, a lazy shared SQL Server pool (`mssql` as an optional peer).
+
 ## [0.4.0] - 2026-11-10
 
 ### Added
