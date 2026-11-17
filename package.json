@@ -78,6 +78,30 @@
     "./infrastructure/sql/*": {
       "types": "./dist/infrastructure/sql/*.d.ts",
       "import": "./dist/infrastructure/sql/*.js"
+    },
+    "./contract/transformer": {
+      "types": "./dist/contract/transformer.d.ts",
+      "import": "./dist/contract/transformer.js"
+    },
+    "./contract/transformer-openapi": {
+      "types": "./dist/contract/transformer-openapi.d.ts",
+      "import": "./dist/contract/transformer-openapi.js"
+    },
+    "./contract/manifest": {
+      "types": "./dist/contract/manifest.d.ts",
+      "import": "./dist/contract/manifest.js"
+    },
+    "./application/transformer-state": {
+      "types": "./dist/application/transformer-state.d.ts",
+      "import": "./dist/application/transformer-state.js"
+    },
+    "./application/job-lifecycle": {
+      "types": "./dist/application/job-lifecycle.d.ts",
+      "import": "./dist/application/job-lifecycle.js"
+    },
+    "./testing/transformer-conformance": {
+      "types": "./dist/testing/transformer-conformance.d.ts",
+      "import": "./dist/testing/transformer-conformance.js"
     }
   },
   "files": [
