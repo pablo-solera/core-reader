@@ -1,4 +1,4 @@
-import archiver from "archiver";
+import { ZipArchive } from "archiver";
 
 const PREFETCH = 8;
 
@@ -19,7 +19,7 @@ export async function createArchiveStream(storage: ArchiveSource, prefixes: stri
     return !relative.startsWith("/") && !relative.split(/[\\/]/).includes("..");
   });
   if (!entries.length) return null;
-  const archive = archiver("zip", { zlib: { level: 6 } });
+  const archive = new ZipArchive({ zlib: { level: 6 } });
   const addEntry = (key: string, source: NodeJS.ReadableStream) => new Promise<void>((resolve, reject) => {
     const onEntry = () => { archive.off("error", onError); resolve(); };
     const onError = (error: Error) => { archive.off("entry", onEntry); reject(error); };
