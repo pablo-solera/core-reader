@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-17
+
+### Added
+- **tooling**: `core-reader-check-peers` reports the peer dependencies a service uses through core but has not declared, and an unpinned core version.
+- **docs**: service guide (`docs/guia-servicios.md`) and `templates/` (package.json for readers and transformers, CI workflow).
+
 ## [0.6.0] - 2026-11-17
 
 ### Added

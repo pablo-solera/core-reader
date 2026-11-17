@@ -1,6 +1,6 @@
 # @pablosla/core-reader
 
-Contrato HTTP v1, puertos e infraestructura compartida (Express, BullMQ, Redis, S3) de los readers de fabricante (`bmw-reader`, `mercedes-reader`, ...). Contrato de readers en [docs/contract-v1.md](docs/contract-v1.md); contrato de transformers y manifiesto en [docs/contract-transformer.md](docs/contract-transformer.md).
+Contrato HTTP v1, puertos e infraestructura compartida (Express, BullMQ, Redis, S3) de los readers de fabricante (`bmw-reader`, `mercedes-reader`, ...). Guía para crear y mantener servicios: [docs/guia-servicios.md](docs/guia-servicios.md). Contrato de readers en [docs/contract-v1.md](docs/contract-v1.md); contrato de transformers y manifiesto en [docs/contract-transformer.md](docs/contract-transformer.md).
 
 ## Qué aporta
 
@@ -19,6 +19,7 @@ Contrato HTTP v1, puertos e infraestructura compartida (Express, BullMQ, Redis, 
 | Límites | `infrastructure/redis/rate-limiter`, `shared/retry`, `shared/concurrency` | Reservorio compartido entre procesos con cooldown (429/cuota), backoff y concurrencia acotada |
 | Autenticación | `infrastructure/auth/token-pool` | Pool OAuth `client_credentials` (credenciales en body o Basic) |
 | S3 | `infrastructure/s3/object-storage`, `.../aws-storage`, `.../archive` | `S3Store`, adaptador AWS y ZIP en streaming |
+| Herramientas | `core-reader-check-peers`, `templates/` | Comprueba las peers que faltan en un servicio; `package.json` y CI de plantilla |
 | Tests | `testing/conformance` | `checkV1HttpConformance` contra un servidor real |
 
 `bullmq`, `ioredis`, `mssql`, el SDK de AWS y `archiver` son peers **opcionales**: instala solo los que use tu reader. `express` y `zod` son obligatorios.
