@@ -113,7 +113,10 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
           return result.Body ? result.Body.transformToString("utf-8") : undefined;
         });
       },
-      signGet(key, expiresInSeconds) { return getSignedUrl(client, new GetObjectCommand({ Bucket: settings.bucket, Key: key }), { expiresIn: expiresInSeconds }); },
+      signGet(key, expiresInSeconds, options) {
+        const disposition = options?.filename ? `attachment; filename="${options.filename.replace(/["\\\r\n]/g, "_")}"` : undefined;
+        return getSignedUrl(client, new GetObjectCommand({ Bucket: settings.bucket, Key: key, ...(disposition ? { ResponseContentDisposition: disposition } : {}) }), { expiresIn: expiresInSeconds });
+      },
       async list(prefix, continuationToken) {
         const page = await sendS3<{ Contents?: Array<{ Key?: string }>; NextContinuationToken?: string }>(new ListObjectsV2Command({ Bucket: settings.bucket, Prefix: prefix, ContinuationToken: continuationToken }), "list-delete-prefix");
         return { keys: (page.Contents ?? []).flatMap(item => item.Key ? [item.Key] : []), nextToken: page.NextContinuationToken };
@@ -140,7 +143,7 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
       catch { throw new Error(`Cannot access S3 bucket ${settings.bucket}; autoCreateBucket only permits creation after a 404`); }
     },
     checkBucket: () => store.headBucket(),
-    signedDownload: (key: string) => store.signedDownload(key),
+    signedDownload: (key: string, filename?: string) => store.signedDownload(key, filename),
     listObjects,
     getObjectStream,
     putJson: (key: string, value: unknown) => store.putJson(key, value, true),

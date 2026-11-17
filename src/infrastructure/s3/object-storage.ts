@@ -24,7 +24,7 @@ export class S3Store implements ObjectStorage, BucketProvisioner {
   createBucket() { return this.options.adapter.createBucket?.() ?? Promise.reject(new Error("Bucket provisioning is not configured")); }
   putObject(key: string, body: string | Uint8Array, contentType: string) { return this.options.adapter.putObject(key, body, contentType); }
   getObject(key: string) { return this.options.adapter.getObject(key); }
-  signGet(key: string, expiresInSeconds: number) { return this.options.adapter.signGet(key, expiresInSeconds); }
+  signGet(key: string, expiresInSeconds: number, options?: { filename?: string }) { return this.options.adapter.signGet(key, expiresInSeconds, options); }
   list(prefix: string, continuationToken?: string) { return this.options.adapter.list(prefix, continuationToken); }
   deleteObject(key: string) { return this.options.adapter.deleteObject(key); }
   putJson(key: string, value: unknown, pretty = true) {
@@ -36,7 +36,7 @@ export class S3Store implements ObjectStorage, BucketProvisioner {
     if (body === undefined) throw new ObjectNotFoundError(key);
     return JSON.parse(body) as T;
   }
-  signedDownload(key: string) { return this.options.adapter.signGet(key, this.options.expiresInSeconds ?? 900); }
+  signedDownload(key: string, filename?: string) { return this.options.adapter.signGet(key, this.options.expiresInSeconds ?? 900, filename ? { filename } : undefined); }
   async deletePrefix(prefix: string, validate: (prefix: string) => boolean, batchSize = 25) {
     if (!validate(prefix)) throw new Error("Refusing to delete an invalid object prefix");
     let continuationToken: string | undefined;
