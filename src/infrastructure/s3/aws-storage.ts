@@ -145,6 +145,8 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
     getObjectStream,
     putJson: (key: string, value: unknown) => store.putJson(key, value, true),
     putJsonCompact: (key: string, value: unknown) => store.putJson(key, value, false),
+    /** Stores arbitrary bytes or text, for example a generated workbook. */
+    putObject: (key: string, body: string | Uint8Array, contentType: string) => store.putObject(key, body, contentType),
     deletePrefix: (prefix: string) => store.deletePrefix(prefix, settings.isDeletablePrefix ?? (() => false)),
     getJson: <T>(key: string) => store.getJson<T>(key),
     async getJsonIfExists<T>(key: string): Promise<T | undefined> {
