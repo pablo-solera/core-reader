@@ -1,6 +1,6 @@
 {
   "name": "@pablosla/core-reader",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Shared contract, ports and infrastructure adapters (Express, BullMQ, Redis, S3) for the manufacturer readers.",
   "license": "MIT",
   "repository": {
@@ -108,7 +108,8 @@
     "dist",
     "src",
     "contract/v1/openapi.yaml",
-    "docs/contract-v1.md"
+    "docs/contract-v1.md",
+    "templates"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -168,5 +169,8 @@
     "mssql": "12.7.14",
     "typescript": "7.0.2",
     "zod": "4.6.7"
+  },
+  "bin": {
+    "core-reader-check-peers": "dist/tooling/check-peers-cli.js"
   }
 }
