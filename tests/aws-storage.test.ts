@@ -44,6 +44,19 @@ describe("AWS object storage", () => {
     await expect(storage.deletePrefix("anything")).rejects.toThrow();
   });
 
+  test("stores binary objects with their content type", async () => {
+    const seen: { type?: string; length?: number; body?: unknown } = {};
+    const storage = createAwsObjectStorage(settings, handlerReturning(request => {
+      seen.type = request.headers["content-type"];
+      seen.body = request.body;
+      seen.length = (request.body as Uint8Array).length;
+      return { statusCode: 200, headers: {}, body: Readable.from([""]) };
+    }));
+    await storage.putObject("reports/a.xlsx", new Uint8Array([80, 75, 3, 4, 0, 255]), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(seen.type).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(seen.length).toBe(6);
+  });
+
   test("getJsonIfExists maps a missing key to undefined and rethrows other failures", async () => {
     const missing = createAwsObjectStorage(settings, handlerReturning(() => ({ statusCode: 404, headers: { "content-type": "application/xml" }, body: Readable.from(['<Error><Code>NoSuchKey</Code><Message>no</Message></Error>']) })));
     expect(await missing.getJsonIfExists("a.json")).toBeUndefined();
