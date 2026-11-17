@@ -1,6 +1,6 @@
 # @pablosla/core-reader
 
-Contrato HTTP v1, puertos e infraestructura compartida (Express, BullMQ, Redis, S3) de los readers de fabricante (`bmw-reader`, `mercedes-reader`, ...). Contrato detallado en [docs/contract-v1.md](docs/contract-v1.md).
+Contrato HTTP v1, puertos e infraestructura compartida (Express, BullMQ, Redis, S3) de los readers de fabricante (`bmw-reader`, `mercedes-reader`, ...). Contrato de readers en [docs/contract-v1.md](docs/contract-v1.md); contrato de transformers y manifiesto en [docs/contract-transformer.md](docs/contract-transformer.md).
 
 ## Qué aporta
 
@@ -13,6 +13,8 @@ Contrato HTTP v1, puertos e infraestructura compartida (Express, BullMQ, Redis, 
 | Worker | `infrastructure/redis/worker-lock`, `.../worker-healthcheck` | Un único worker activo, heartbeat para `/ready` y healthcheck de Docker |
 | Runtime | `infrastructure/redis/client`, `.../worker-runtime`, `interfaces/http/express/server` | `createRedisClient`, `createWorkerRuntime` (lock, heartbeat, recuperación y parada ordenada) y `startApi` (listen y cierre ordenado) |
 | SQL Server | `infrastructure/sql/pool` | `createSqlPool`: pool `mssql` perezoso y compartido, sin filtrar la configuración en los errores |
+| Transformers | `contract/transformer`, `interfaces/http/express/transformer-router`, `application/job-lifecycle`, `infrastructure/redis/job-repository`, `testing/transformer-conformance` | Contrato `loads` y `reports`, router, estado, política de reintentos y conformance. Ver [docs/contract-transformer.md](docs/contract-transformer.md) |
+| Extracciones | `contract/manifest` | Manifiesto `_completed.json` v2 y carpetas de S3 compartidas por todos los readers |
 | Listados | `infrastructure/redis/request-index`, `application/list-requests` | Índice ordenado y paginación por cursor con filtros |
 | Límites | `infrastructure/redis/rate-limiter`, `shared/retry`, `shared/concurrency` | Reservorio compartido entre procesos con cooldown (429/cuota), backoff y concurrencia acotada |
 | Autenticación | `infrastructure/auth/token-pool` | Pool OAuth `client_credentials` (credenciales en body o Basic) |

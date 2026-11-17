@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-17
+
+### Added
+- **contract**: extraction manifest v2 (`contract/manifest`), folder layout helpers and a reader for v1 and v2 manifests.
+- **contract**: transformer contract (`loads` and `reports`), `createTransformerRouter`, OpenAPI generator, state mapper and `checkTransformerHttpConformance`.
+- **application**: failure and retry policy (`decideFailure`, `isTransientNetworkError`) and `enqueueWithRollback`.
+- **redis**: generic job repository, shared cancellation flags and run heartbeat.
+- **s3**: `signGet`/`signedDownload` accept a download file name.
+- **http**: optional reader capabilities `archive` and `models.availability`; the `/ready` checks time out (2 s by default).
+
+### Changed
+- **archive**: archiver 8 (peer `^8.0.0`); the ZIP is built with `ZipArchive`.
+- Development dependencies updated (zod 4.6.7, bullmq 6.7.7, express 5.3.0, mssql 12.7.14, AWS SDK 3.1170.0).
+
 ## [0.5.0] - 2026-11-17
 
 ### Added
