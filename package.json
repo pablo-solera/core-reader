@@ -1,6 +1,6 @@
 {
   "name": "@pablosla/core-reader",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Shared contract, ports and infrastructure adapters (Express, BullMQ, Redis, S3) for the manufacturer readers.",
   "license": "MIT",
   "repository": {
@@ -74,6 +74,10 @@
     "./infrastructure/bullmq/adapter": {
       "types": "./dist/infrastructure/bullmq/bullmq-adapter.d.ts",
       "import": "./dist/infrastructure/bullmq/bullmq-adapter.js"
+    },
+    "./infrastructure/sql/*": {
+      "types": "./dist/infrastructure/sql/*.d.ts",
+      "import": "./dist/infrastructure/sql/*.js"
     }
   },
   "files": [
@@ -99,7 +103,8 @@
     "bullmq": "^6.3.12",
     "express": "^5.2.1",
     "ioredis": "^6.0.0",
-    "zod": "^4.6.5"
+    "zod": "^4.6.5",
+    "mssql": "^12.7.9"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-s3": {
@@ -119,6 +124,9 @@
     },
     "ioredis": {
       "optional": true
+    },
+    "mssql": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -127,11 +135,13 @@
     "@smithy/fetch-http-handler": "5.8.0",
     "@types/bun": "1.4.2",
     "@types/express": "5.0.6",
+    "@types/mssql": "^12.3.0",
     "@types/node": "24.19.1",
     "archiver": "5.3.2",
     "bullmq": "6.3.12",
     "express": "5.2.1",
     "ioredis": "6.0.0",
+    "mssql": "12.7.9",
     "typescript": "7.0.2",
     "zod": "4.6.5"
   }
