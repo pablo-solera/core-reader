@@ -33,9 +33,9 @@ function mountedPrefix(layer: RouteLayer) {
   return "";
 }
 
-export function assertV1RouteInventory(app: Express | Router, prefix = ""): ConformanceFailure[] {
+export function assertV1RouteInventory(app: Express | Router, prefix = "", inventory: readonly string[] = v1Paths): ConformanceFailure[] {
   const actual = collectV1Routes(app, prefix).sort();
-  const expected = [...v1Paths].sort();
+  const expected = [...inventory].sort();
   return JSON.stringify(actual) === JSON.stringify(expected)
     ? []
     : [{ name: "v1 routes", message: `Expected ${expected.join(", ")}; got ${actual.join(", ")}` }];

@@ -50,6 +50,10 @@ const commonPaths = {
 
 export type OpenApiPathItem = Record<string, unknown>;
 
+/** Liveness, readiness and documentation routes, identical for readers and transformers. */
+export const systemPaths = { "/health": commonPaths["/health"], "/ready": commonPaths["/ready"], "/openapi.json": commonPaths["/openapi.json"], "/docs": commonPaths["/docs"] };
+export { toJsonSchema };
+
 
 export function generateOpenApiV1(options: { title: string; version: string; serverUrl: string; selectionSchemas?: Record<string, unknown>; paths?: Record<string, OpenApiPathItem> }) {
   const registry = new OpenAPIRegistry();

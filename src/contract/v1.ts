@@ -69,7 +69,8 @@ export type RequestPage = z.infer<typeof requestPageSchema>;
 export const capabilitiesSchema = z.object({
   labours: z.object({ create: z.boolean(), list: z.boolean(), cancel: z.boolean(), resume: z.boolean(), download: z.boolean() }),
   parts: z.object({ create: z.boolean(), list: z.boolean(), cancel: z.boolean(), resume: z.boolean(), download: z.boolean() }),
-  models: z.object({ options: z.boolean() }),
+  models: z.object({ options: z.boolean(), availability: z.boolean().optional() }),
+  archive: z.object({ labours: z.boolean().optional(), parts: z.boolean().optional() }).optional(),
 });
 export const readerInfoSchema = z.object({
   reader: z.string().min(1), version: z.string().min(1), contractVersion: z.literal(contractVersion),
@@ -87,7 +88,8 @@ export const modelOptionsSchema = z.object({
 export type ModelOptions = z.infer<typeof modelOptionsSchema>;
 
 export type Capability = { create: boolean; list: boolean; cancel: boolean; resume: boolean; download: boolean };
-export type ReaderCapabilities = { labours: Capability; parts: Capability; models: { options: boolean } };
+/** `archive`: GET /v1/{resource}/{requestId}/archive.zip streams every stored file. `models.availability`: GET /v1/models/availability. Both are optional extensions. */
+export type ReaderCapabilities = { labours: Capability; parts: Capability; models: { options: boolean; availability?: boolean }; archive?: { labours?: boolean; parts?: boolean } };
 export type ReaderInfo = { reader: string; version: string; contractVersion: typeof contractVersion; manufacturers: string[]; capabilities: ReaderCapabilities };
 
 export function toRequestStatus(status: string): RequestStatus {

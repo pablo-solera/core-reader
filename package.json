@@ -1,6 +1,6 @@
 {
   "name": "@pablosla/core-reader",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Shared contract, ports and infrastructure adapters (Express, BullMQ, Redis, S3) for the manufacturer readers.",
   "license": "MIT",
   "repository": {
@@ -12,7 +12,7 @@
   },
   "type": "module",
   "overrides": {
-    "@types/node": "24.19.1"
+    "@types/node": "24.19.2"
   },
   "exports": {
     "./contract/v1": {
@@ -78,6 +78,30 @@
     "./infrastructure/sql/*": {
       "types": "./dist/infrastructure/sql/*.d.ts",
       "import": "./dist/infrastructure/sql/*.js"
+    },
+    "./contract/transformer": {
+      "types": "./dist/contract/transformer.d.ts",
+      "import": "./dist/contract/transformer.js"
+    },
+    "./contract/transformer-openapi": {
+      "types": "./dist/contract/transformer-openapi.d.ts",
+      "import": "./dist/contract/transformer-openapi.js"
+    },
+    "./contract/manifest": {
+      "types": "./dist/contract/manifest.d.ts",
+      "import": "./dist/contract/manifest.js"
+    },
+    "./application/transformer-state": {
+      "types": "./dist/application/transformer-state.d.ts",
+      "import": "./dist/application/transformer-state.js"
+    },
+    "./application/job-lifecycle": {
+      "types": "./dist/application/job-lifecycle.d.ts",
+      "import": "./dist/application/job-lifecycle.js"
+    },
+    "./testing/transformer-conformance": {
+      "types": "./dist/testing/transformer-conformance.d.ts",
+      "import": "./dist/testing/transformer-conformance.js"
     }
   },
   "files": [
@@ -99,7 +123,7 @@
     "@aws-sdk/client-s3": "^3.1148.0",
     "@aws-sdk/s3-request-presigner": "^3.1148.0",
     "@smithy/fetch-http-handler": "^5.8.0",
-    "archiver": "^5.3.2",
+    "archiver": "^8.0.0",
     "bullmq": "^6.3.12",
     "express": "^5.2.1",
     "ioredis": "^6.0.0",
@@ -130,19 +154,19 @@
     }
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "3.1148.0",
-    "@aws-sdk/s3-request-presigner": "3.1148.0",
-    "@smithy/fetch-http-handler": "5.8.0",
-    "@types/bun": "1.4.2",
+    "@aws-sdk/client-s3": "3.1170.0",
+    "@aws-sdk/s3-request-presigner": "3.1170.0",
+    "@smithy/fetch-http-handler": "5.8.1",
+    "@types/bun": "1.4.4",
     "@types/express": "5.0.6",
     "@types/mssql": "^12.3.0",
-    "@types/node": "24.19.1",
-    "archiver": "5.3.2",
-    "bullmq": "6.3.12",
-    "express": "5.2.1",
+    "@types/node": "24.19.2",
+    "archiver": "8.0.0",
+    "bullmq": "6.7.7",
+    "express": "5.3.0",
     "ioredis": "6.0.0",
-    "mssql": "12.7.9",
+    "mssql": "12.7.14",
     "typescript": "7.0.2",
-    "zod": "4.6.5"
+    "zod": "4.6.7"
   }
 }
