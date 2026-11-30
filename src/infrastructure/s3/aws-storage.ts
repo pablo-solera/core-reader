@@ -94,6 +94,23 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
     return keys;
   }
 
+  /** Lists the immediate sub-folders (`CommonPrefixes`) of a prefix without listing their contents. */
+  async function listPrefixes(prefix: string) {
+    const folder = prefix.endsWith("/") ? prefix : `${prefix}/`;
+    const prefixes: string[] = [];
+    let continuationToken: string | undefined;
+    do {
+      const page = await sendS3<{ CommonPrefixes?: Array<{ Prefix?: string }>; NextContinuationToken?: string }>(
+        new ListObjectsV2Command({ Bucket: settings.bucket, Prefix: folder, Delimiter: "/", ContinuationToken: continuationToken, MaxKeys: 1000 }),
+        "list-prefixes",
+      );
+      prefixes.push(...(page.CommonPrefixes ?? []).flatMap(item => item.Prefix ? [item.Prefix] : []));
+      continuationToken = page.NextContinuationToken;
+      if (prefixes.length > maxListed) throw new Error("Prefix contains too many folders");
+    } while (continuationToken);
+    return prefixes;
+  }
+
   async function getObjectStream(key: string) {
     const result = await sendS3<{ Body?: unknown }>(new GetObjectCommand({ Bucket: settings.bucket, Key: key }), "get-archive-object");
     const body = result.Body as { pipe?: unknown; getReader?: unknown } | undefined;
@@ -145,6 +162,7 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
     checkBucket: () => store.headBucket(),
     signedDownload: (key: string, filename?: string) => store.signedDownload(key, filename),
     listObjects,
+    listPrefixes,
     getObjectStream,
     putJson: (key: string, value: unknown) => store.putJson(key, value, true),
     putJsonCompact: (key: string, value: unknown) => store.putJson(key, value, false),

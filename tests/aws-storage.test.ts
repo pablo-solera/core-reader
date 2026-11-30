@@ -65,6 +65,23 @@ describe("AWS object storage", () => {
   });
 });
 
+describe("listPrefixes", () => {
+  const ns = 'xmlns="http://s3.amazonaws.com/doc/2006-03-01/"';
+  test("returns only sub-folders using a delimiter and follows pagination", async () => {
+    const queries: Array<Record<string, unknown>> = [];
+    const storage = createAwsObjectStorage(settings, handlerReturning(request => {
+      queries.push({ ...request.query });
+      const second = request.query["continuation-token"] === "next";
+      return xml(second
+        ? `<ListBucketResult ${ns}><IsTruncated>false</IsTruncated><CommonPrefixes><Prefix>fam/20250102/</Prefix></CommonPrefixes></ListBucketResult>`
+        : `<ListBucketResult ${ns}><IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken><CommonPrefixes><Prefix>fam/20250101/</Prefix></CommonPrefixes></ListBucketResult>`);
+    }));
+    expect(await storage.listPrefixes("fam")).toEqual(["fam/20250101/", "fam/20250102/"]);
+    expect(queries[0]?.delimiter).toBe("/");
+    expect(queries[0]?.prefix).toBe("fam/");
+  });
+});
+
 describe("getObjectStream", () => {
   const storageWithBody = (body: unknown) => createAwsObjectStorage(settings, handlerReturning(() => ({ statusCode: 200, headers: { "content-type": "application/json" }, body })));
   async function read(stream: NodeJS.ReadableStream) {

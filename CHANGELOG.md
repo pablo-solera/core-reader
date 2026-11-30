@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-11-30
+
+### Added
+- **s3**: `listPrefixes` lists the immediate sub-folders of a prefix without listing their objects.
+
 ## [0.6.1] - 2026-11-17
 
 ### Added
