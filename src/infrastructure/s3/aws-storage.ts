@@ -17,6 +17,8 @@ import { HttpRequest } from "@smithy/core/protocols";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Logger } from "../../application/ports/runtime.js";
+import { ApplicationError } from "../../domain/errors.js";
+import { ObjectNotFoundError } from "../../domain/artifact-errors.js";
 import { S3Store } from "./object-storage.js";
 
 export type AwsStorageSettings = {
@@ -29,6 +31,7 @@ export type AwsStorageSettings = {
   /** Prefix prepended to every key built with `objectKey`. */
   prefix?: string;
   autoCreateBucket?: boolean;
+  /** Timeout of every S3 attempt and of every pause while an object body is being read (default 30 s). */
   requestTimeoutMs?: number;
   signedUrlExpiresInSeconds?: number;
   /** Maximum number of objects `listObjects` may return before failing. */
@@ -40,8 +43,23 @@ export type AwsStorageSettings = {
 
 const trimSlashes = (value: string) => value.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
 
+/** The request timeout stops applying once the headers arrive; this fails a body that then stalls instead of hanging the reader forever. */
+function failWhenIdle(stream: Readable, idleMs: number, key: string): Readable {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stream.destroy(new Error(`S3 object ${key} stalled: no data for ${idleMs}ms`)), idleMs);
+  };
+  arm();
+  stream.on("data", arm);
+  stream.once("close", () => clearTimeout(timer));
+  return stream;
+}
+
 export function createAwsObjectStorage(settings: AwsStorageSettings, requestHandler?: S3ClientConfig["requestHandler"]) {
   const requestTimeoutMs = settings.requestTimeoutMs ?? 30_000;
+  // The SDK retries a failed attempt, so the whole operation may take several attempts, each limited by requestTimeoutMs.
+  const operationTimeoutMs = requestTimeoutMs * 3;
   const maxListed = settings.maxListedObjects ?? 10_000;
   const client = new S3Client({
     region: settings.region ?? "us-east-1",
@@ -65,7 +83,7 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
 
   async function withS3Timeout<T>(operation: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(new Error(`S3 ${operation} timed out after ${requestTimeoutMs}ms`)), requestTimeoutMs);
+    const timeout = setTimeout(() => controller.abort(new Error(`S3 ${operation} timed out after ${operationTimeoutMs}ms`)), operationTimeoutMs);
     const startedAt = Date.now();
     try { return await run(controller.signal); }
     finally {
@@ -89,14 +107,14 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
       );
       keys.push(...(page.Contents ?? []).flatMap(item => item.Key ? [item.Key] : []));
       continuationToken = page.NextContinuationToken;
-      if (keys.length > maxListed) throw new Error("Archive contains too many files");
+      if (keys.length > maxListed) throw new ApplicationError("PAYLOAD_TOO_LARGE", `The prefix holds more than ${maxListed} objects`, { prefix, limit: maxListed });
     } while (continuationToken);
     return keys;
   }
 
   /** Lists the immediate sub-folders (`CommonPrefixes`) of a prefix without listing their contents. */
   async function listPrefixes(prefix: string) {
-    const folder = prefix.endsWith("/") ? prefix : `${prefix}/`;
+    const folder = !prefix || prefix.endsWith("/") ? prefix : `${prefix}/`;
     const prefixes: string[] = [];
     let continuationToken: string | undefined;
     do {
@@ -106,7 +124,7 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
       );
       prefixes.push(...(page.CommonPrefixes ?? []).flatMap(item => item.Prefix ? [item.Prefix] : []));
       continuationToken = page.NextContinuationToken;
-      if (prefixes.length > maxListed) throw new Error("Prefix contains too many folders");
+      if (prefixes.length > maxListed) throw new ApplicationError("PAYLOAD_TOO_LARGE", `The prefix holds more than ${maxListed} folders`, { prefix, limit: maxListed });
     } while (continuationToken);
     return prefixes;
   }
@@ -114,8 +132,8 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
   async function getObjectStream(key: string) {
     const result = await sendS3<{ Body?: unknown }>(new GetObjectCommand({ Bucket: settings.bucket, Key: key }), "get-archive-object");
     const body = result.Body as { pipe?: unknown; getReader?: unknown } | undefined;
-    if (body && typeof body.pipe === "function") return body as NodeJS.ReadableStream;
-    if (body && typeof body.getReader === "function") return Readable.fromWeb(body as NodeReadableStream);
+    if (body && typeof body.pipe === "function") return failWhenIdle(body as Readable, requestTimeoutMs, key);
+    if (body && typeof body.getReader === "function") return failWhenIdle(Readable.fromWeb(body as NodeReadableStream), requestTimeoutMs, key);
     throw new Error(`S3 object ${key} has no readable body`);
   }
 
@@ -157,7 +175,7 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
     objectKey: (...parts: string[]) => [settings.prefix ?? "", ...parts].map(trimSlashes).filter(Boolean).join("/"),
     async ensureBucket() {
       try { await store.ensureBucket(); }
-      catch { throw new Error(`Cannot access S3 bucket ${settings.bucket}; autoCreateBucket only permits creation after a 404`); }
+      catch (error) { throw new ApplicationError("UNAVAILABLE", `Cannot access S3 bucket ${settings.bucket}; autoCreateBucket only permits creation after a 404`, undefined, { cause: error }); }
     },
     checkBucket: () => store.headBucket(),
     signedDownload: (key: string, filename?: string) => store.signedDownload(key, filename),
@@ -173,6 +191,7 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
     async getJsonIfExists<T>(key: string): Promise<T | undefined> {
       try { return await store.getJson<T>(key); }
       catch (error) {
+        if (error instanceof ObjectNotFoundError) return undefined;
         const value = error as { name?: string; statusCode?: number; $metadata?: { httpStatusCode?: number } };
         if (value.name === "NoSuchKey" || value.name === "NotFound" || value.statusCode === 404 || value.$metadata?.httpStatusCode === 404) return undefined;
         throw error;
