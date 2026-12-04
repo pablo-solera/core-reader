@@ -50,8 +50,10 @@ export class AccessTokenPool {
 
   /** Replaces the slot holding the rejected token (for example after a 401). */
   async renew(rejectedToken?: string): Promise<string> {
-    let slot = rejectedToken ? this.slots.findIndex(token => token?.value === rejectedToken) : this.index;
-    if (slot < 0) slot = this.index;
+    if (!rejectedToken) return this.refresh(this.index, undefined, true);
+    const slot = this.slots.findIndex(token => token?.value === rejectedToken);
+    // Another caller already replaced the rejected token: use the new one instead of asking for yet another.
+    if (slot < 0) return this.get();
     return this.refresh(slot, rejectedToken, true);
   }
 
@@ -59,7 +61,8 @@ export class AccessTokenPool {
     const cached = this.slots[slot];
     if (!force && cached && cached.expiresAt > Date.now()) return cached.value;
     const inFlight = this.pending.get(slot);
-    if (inFlight && (!force || !rejectedToken || inFlight.token !== rejectedToken)) return inFlight.promise;
+    // A refresh already running will replace this slot's token, whoever asked for it.
+    if (inFlight) return inFlight.promise;
 
     const previousToken = cached?.value;
     const promise = this.enqueueAuthRequest().then(token => {
@@ -90,6 +93,8 @@ export class AccessTokenPool {
   }
 }
 
+const DEFAULT_TOKEN_TIMEOUT_MS = 15_000;
+
 export type ClientCredentialsOptions = {
   tokenUrl: string;
   clientId: string;
@@ -97,6 +102,7 @@ export type ClientCredentialsOptions = {
   scope?: string;
   /** "body" sends client_id/client_secret in the form (BMW); "basic" sends an Authorization: Basic header (Mercedes-Benz). */
   authStyle?: "body" | "basic";
+  /** Aborts the token request after this long (default 15 s); token requests are serialised, so one that hangs would block every refresh. */
   timeoutMs?: number;
   /** Prefix for error messages, for example "BMW" or "Mercedes". */
   label?: string;
@@ -116,7 +122,7 @@ export function createClientCredentialsRequest(options: ClientCredentialsOptions
       method: "POST",
       headers,
       body: form,
-      signal: options.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
+      signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TOKEN_TIMEOUT_MS),
     }).catch(error => { throw new TokenError(`${label} token request failed: ${error instanceof Error ? error.message : String(error)}`); });
     const body = await response.json().catch(() => ({})) as Partial<TokenResponse> & { error_description?: string };
     if (!response.ok || typeof body.access_token !== "string" || !body.access_token) throw new TokenError(`${label} token endpoint returned HTTP ${response.status}: ${body.error_description ?? "invalid token response"}`, response.status);
