@@ -1,4 +1,4 @@
-/** Redis-backed rate limiter shared by every process of a reader: token reservoir, priority waiter queue and a common cooldown. */
+/** Redis-backed rate limiter shared by every process of a reader: sliding-window admission, priority waiter queue and a common cooldown. */
 import { createHash, randomUUID } from "node:crypto";
 import type { Logger } from "../../application/ports/runtime.js";
 import { RequestAbortedError, sleepWithSignal } from "../../shared/retry.js";
@@ -60,16 +60,14 @@ if cooldown > now then return cooldown - now end
 local capacity = tonumber(ARGV[1])
 local next_at = tonumber(redis.call('GET', KEYS[4])) or now
 if next_at > now then return next_at - now end
-local window_start = tonumber(redis.call('GET', KEYS[2]))
-local reservoir = tonumber(redis.call('GET', KEYS[3]))
-if not reservoir or not window_start or now - window_start >= 1000 then
-  reservoir = capacity
-  window_start = now
+-- Sliding log of grants (KEYS[2]): any 1000 ms span holds at most capacity grants, also across a window edge.
+redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now - 1000)
+if redis.call('ZCARD', KEYS[2]) >= capacity then
+  local oldest = redis.call('ZRANGE', KEYS[2], 0, 0, 'WITHSCORES')
+  return math.max(1, tonumber(oldest[2]) + 1000 - now)
 end
-if reservoir <= 0 then return math.max(1, window_start + 1000 - now) end
-reservoir = reservoir - 1
-redis.call('SET', KEYS[2], window_start, 'PX', 2000)
-redis.call('SET', KEYS[3], reservoir, 'PX', 2000)
+redis.call('ZADD', KEYS[2], now, ARGV[4])
+redis.call('PEXPIRE', KEYS[2], 2000)
 redis.call('SET', KEYS[4], now + tonumber(ARGV[2]), 'PX', math.max(1000, tonumber(ARGV[2]) * 4))
 redis.call('ZREM', KEYS[5], ARGV[4])
 redis.call('ZREM', KEYS[6], ARGV[4])
@@ -90,7 +88,9 @@ local time = redis.call('TIME')
 local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
 local cooldown = tonumber(redis.call('GET', KEYS[1])) or now
 local count = redis.call('INCR', KEYS[2])
-local delay = math.min(tonumber(ARGV[1]), math.max(tonumber(ARGV[2]), tonumber(ARGV[3])))
+local backoff = tonumber(ARGV[2]) * 2 ^ (math.min(count, 7) - 1)
+if tonumber(ARGV[3]) > 0 then backoff = 0 end
+local delay = math.min(tonumber(ARGV[1]), math.max(tonumber(ARGV[2]), tonumber(ARGV[3]), backoff))
 local until_at = math.max(cooldown, now + delay)
 redis.call('SET', KEYS[1], until_at, 'PX', until_at - now + tonumber(ARGV[4]))
 redis.call('PEXPIRE', KEYS[2], tonumber(ARGV[5]))
@@ -112,6 +112,7 @@ export function rateLimitKeys(namespace: string) {
 }
 
 export function createRedisRateLimiter(client: RateLimitRedis, options: RateLimiterOptions) {
+  if (!Number.isInteger(options.perSecond) || options.perSecond < 1) throw new RangeError(`perSecond must be a positive integer, received ${options.perSecond}`);
   const keys = rateLimitKeys(options.namespace);
   const eventName = `${options.eventPrefix ?? options.namespace}_rate_limited`;
   const runAcquire = scriptRunner(client, acquireScript, 6);
