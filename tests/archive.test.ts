@@ -84,4 +84,45 @@ describe("createArchiveStream", () => {
   test("returns null when there is nothing to archive", async () => {
     expect(await createArchiveStream({ listObjects: async () => [], getObjectStream: async () => Readable.from([]) }, ["p/a"], "p")).toBeNull();
   });
+
+  test("abort closes every S3 stream that is open and stops requesting more", async () => {
+    const opened: Array<{ key: string; destroyed: boolean }> = [];
+    const keys = Array.from({ length: 20 }, (_value, index) => `p/a/${index}.json`);
+    const archive = await createArchiveStream({
+      listObjects: async () => keys,
+      getObjectStream: async key => {
+        const record = { key, destroyed: false };
+        opened.push(record);
+        const stream = new Readable({ read() { /* a body that never ends */ } });
+        stream.on("close", () => { record.destroyed = true; });
+        return stream;
+      },
+    }, ["p/a"], "p");
+    archive!.stream.on("error", () => undefined);
+    archive!.stream.resume();
+    archive!.start();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(opened.length).toBeGreaterThan(0);
+    archive!.abort();
+    archive!.abort();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const openedAfterAbort = opened.length;
+    expect(opened.every(record => record.destroyed)).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(opened.length).toBe(openedAfterAbort);
+  });
+});
+
+describe("pipeArchive", () => {
+  test("a client that disconnects before the ZIP is sent aborts the archive", async () => {
+    const { Writable, PassThrough } = await import("node:stream");
+    const { pipeArchive } = await import("../src/interfaces/http/express/archive-response.js");
+    const res = new Writable({ write(_chunk, _encoding, done) { done(); } });
+    let started = 0;
+    let aborted = 0;
+    pipeArchive(res as never, { stream: new PassThrough(), start: () => { started++; }, abort: () => { aborted++; } });
+    expect(started).toBe(1);
+    res.emit("close");
+    expect(aborted).toBe(1);
+  });
 });
