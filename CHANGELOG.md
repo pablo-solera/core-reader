@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-04
+
+### Fixed
+- **packaging**: `testing/integration-guard` is exported (it was missing from the 0.7.0 exports map).
+
 ## [0.7.0] - 2026-12-04
 
 ### Fixed

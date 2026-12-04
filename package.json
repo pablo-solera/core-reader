@@ -1,6 +1,6 @@
 {
   "name": "@pablosla/core-reader",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Shared contract, ports and infrastructure adapters (Express, BullMQ, Redis, S3) for the manufacturer readers.",
   "license": "MIT",
   "repository": {
@@ -99,6 +99,10 @@
     "./application/job-lifecycle": {
       "types": "./dist/application/job-lifecycle.d.ts",
       "import": "./dist/application/job-lifecycle.js"
+    },
+    "./testing/integration-guard": {
+      "types": "./dist/testing/integration-guard.d.ts",
+      "import": "./dist/testing/integration-guard.js"
     },
     "./testing/transformer-conformance": {
       "types": "./dist/testing/transformer-conformance.d.ts",
