@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import express from "express";
 import { createServer, type Server } from "node:http";
-import { NotAvailableError, ApplicationError, ValidationError } from "../src/domain/errors.js";
+import { NotAvailableError, ApplicationError, UnavailableError, UpstreamError, ValidationError } from "../src/domain/errors.js";
+import { RequestAbortedError } from "../src/shared/retry.js";
 import { readerErrorMiddleware, readerNotFoundMiddleware } from "../src/interfaces/http/express/error-middleware.js";
 import { createSystemRouter } from "../src/interfaces/http/express/system-router.js";
 import { createTransformerRouter, deriveTransformerCapabilities, type TransformerResourceHandlers } from "../src/interfaces/http/express/transformer-router.js";
@@ -198,6 +199,24 @@ describe("job lifecycle", () => {
   test("an application error is never retried", () => {
     expect(decideFailure(new ValidationError("bad"), { attemptsMade: 0, attempts: 3 })).toEqual({ unrecoverable: true, retrying: false });
     expect(decideFailure(new ApplicationError("NOT_AVAILABLE", "x"), { attemptsMade: 0, attempts: 3 }, { retry: "transient" }).unrecoverable).toBe(true);
+  });
+
+  test("a cancellation is never retried, whatever the policy", () => {
+    expect(decideFailure(new RequestAbortedError(), { attemptsMade: 0, attempts: 3 }).unrecoverable).toBe(true);
+    expect(decideFailure(new RequestAbortedError(), { attemptsMade: 0, attempts: 3 }, { retry: "transient" }).retrying).toBe(false);
+  });
+
+  test("UNAVAILABLE and UPSTREAM_ERROR come from outside the request, so the policy decides", () => {
+    expect(decideFailure(new UpstreamError("bmw 500"), { attemptsMade: 0, attempts: 3 })).toEqual({ unrecoverable: false, retrying: true });
+    expect(decideFailure(new UnavailableError("redis"), { attemptsMade: 0, attempts: 3 })).toEqual({ unrecoverable: false, retrying: true });
+    expect(decideFailure(new UpstreamError("bad shape"), { attemptsMade: 0, attempts: 3 }, { retry: "transient" }).unrecoverable).toBe(true);
+    const network = new UpstreamError("bmw", undefined, { cause: Object.assign(new Error("x"), { code: "ECONNRESET" }) });
+    expect(decideFailure(network, { attemptsMade: 0, attempts: 3 }, { retry: "transient" }).retrying).toBe(true);
+  });
+
+  test("an error marked transient (a token endpoint failure) is retried under the transient policy", () => {
+    expect(isTransientNetworkError(Object.assign(new Error("token"), { transient: true }))).toBe(true);
+    expect(isTransientNetworkError(Object.assign(new Error("token"), { transient: false }))).toBe(false);
   });
 
   test("policy all retries any other error until the attempts run out", () => {

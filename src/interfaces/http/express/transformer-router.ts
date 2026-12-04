@@ -5,6 +5,7 @@ import {
   type TransformerCapabilities, type TransformerCapability, type TransformerInfo, type TransformerPage, type TransformerResource, type TransformerState,
 } from "../../../contract/transformer.js";
 import { NotFoundError, NotSupportedError, ValidationError } from "../../../domain/errors.js";
+import { checkServerOutput } from "./server-output.js";
 
 export type TransformerListQuery = { status?: string[]; manufacturer?: string; axCode?: string; edition?: string; limit: number; cursor?: string };
 export type TransformerCreateResult = { requestId: string; reused?: boolean };
@@ -46,7 +47,7 @@ export function createTransformerRouter(options: TransformerRouterOptions): Rout
   const capabilities = deriveTransformerCapabilities(options.handlers);
   router.get("/info", withAsync(async (_req, res) => {
     const manufacturers = typeof options.manufacturers === "function" ? await options.manufacturers().catch(() => []) : options.manufacturers;
-    return res.json(transformerInfoSchema.parse({ service: options.service, version: options.version, contractVersion: transformerContractVersion, manufacturers, capabilities } satisfies TransformerInfo));
+    return res.json(checkServerOutput(transformerInfoSchema, { service: options.service, version: options.version, contractVersion: transformerContractVersion, manufacturers, capabilities } satisfies TransformerInfo));
   }));
 
   for (const resource of transformerResources) {

@@ -2,6 +2,7 @@ import express, { type RequestHandler } from "express";
 import { ApplicationError } from "../../../domain/errors.js";
 import { ObjectNotFoundError } from "../../../domain/artifact-errors.js";
 import type { ErrorCode } from "../../../contract/v1.js";
+import type { Logger } from "../../../application/ports/runtime.js";
 
 export type HttpError = { code: ErrorCode; status: number; message: string; details?: Record<string, unknown> };
 
@@ -24,12 +25,12 @@ type ZodErrorLike = { name: string; issues: ZodIssue[] };
 
 export function mapApplicationError(error: unknown): HttpError | null {
   if (error instanceof ApplicationError) {
-    const legacyStatus = "status" in error && typeof error.status === "number" ? error.status : undefined;
-    return { code: error.code, status: legacyStatus ?? statusByCode[error.code], message: error.message, details: error.details };
+    return { code: error.code, status: statusByCode[error.code], message: error.message, details: error.details };
   }
   if (error instanceof ObjectNotFoundError) return { code: "NOT_FOUND", status: 404, message: error.message, details: { key: error.key } };
   const errorRecord = asRecord(error);
-  const statusCode = errorRecord?.statusCode === undefined ? undefined : Number(errorRecord.statusCode);
+  // Only errors that are safe to show (http-errors, body-parser) may choose a status; an upstream error that merely carries a status must not.
+  const statusCode = errorRecord?.expose === true && errorRecord.statusCode !== undefined ? Number(errorRecord.statusCode) : undefined;
   if (statusCode === 404) return { code: "NOT_FOUND", status: 404, message: error instanceof Error ? error.message : "Not found" };
   if (statusCode === 409) return { code: "CONFLICT", status: 409, message: error instanceof Error ? error.message : "Conflict" };
   if (isZodErrorLike(error)) {
@@ -40,6 +41,7 @@ export function mapApplicationError(error: unknown): HttpError | null {
     return { code: "PAYLOAD_TOO_LARGE", status: 413, message: "Request body exceeds the configured size limit" };
   }
   if (error instanceof SyntaxError && errorRecord && "body" in errorRecord) return { code: "VALIDATION_ERROR", status: 400, message: "Malformed JSON request body" };
+  if (statusCode !== undefined && statusCode >= 400 && statusCode < 500) return { code: "VALIDATION_ERROR", status: 400, message: error instanceof Error ? error.message : "Invalid request" };
   return null;
 }
 
@@ -55,12 +57,19 @@ export function errorBody(code: ErrorCode, message: string, details?: Record<str
   return { error: { code, message, ...(details ? { details } : {}) } };
 }
 
-export const readerErrorMiddleware: express.ErrorRequestHandler = (error: unknown, _req, res, _next) => {
-  const mapped = mapApplicationError(error);
-  if (mapped) return res.status(mapped.status).json(errorBody(mapped.code, mapped.message, mapped.details));
-  console.error("Unhandled reader API error", error);
-  return res.status(500).json(errorBody("INTERNAL_ERROR", "Internal server error"));
-};
+/** Error handler of the reader API. Pass a logger to get structured output instead of `console.error`. */
+export function createReaderErrorMiddleware(logger?: Pick<Logger, "error">): express.ErrorRequestHandler {
+  return (error: unknown, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    const mapped = mapApplicationError(error);
+    if (mapped) return res.status(mapped.status).json(errorBody(mapped.code, mapped.message, mapped.details));
+    if (logger) logger.error("unhandled_api_error", { error: error instanceof Error ? error.message : String(error) });
+    else console.error("Unhandled reader API error", error);
+    return res.status(500).json(errorBody("INTERNAL_ERROR", "Internal server error"));
+  };
+}
+
+export const readerErrorMiddleware = createReaderErrorMiddleware();
 
 export const readerNotFoundMiddleware: RequestHandler = (req, res) => {
   res.status(404).json(errorBody("NOT_FOUND", "Route not found", { path: req.path, method: req.method }));
