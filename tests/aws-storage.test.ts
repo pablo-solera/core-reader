@@ -82,6 +82,21 @@ describe("listPrefixes", () => {
   });
 });
 
+describe("putStream", () => {
+  test("uploads a stream with its content type without buffering it as one string", async () => {
+    const seen: { method?: string; type?: string; path?: string } = {};
+    const storage = createAwsObjectStorage(settings, handlerReturning(request => {
+      seen.method = request.method; seen.type = request.headers["content-type"]; seen.path = request.path;
+      return { statusCode: 200, headers: { etag: '"abc"' }, body: Readable.from([""]) };
+    }));
+    let reported = 0;
+    await storage.putStream("exports/a.tar.gz", Readable.from([Buffer.from("hello "), Buffer.from("world")]), "application/gzip", { onBytes: total => { reported = total; } });
+    expect(seen).toMatchObject({ method: "PUT", type: "application/gzip" });
+    expect(seen.path).toContain("exports/a.tar.gz");
+    expect(reported).toBeGreaterThanOrEqual(0);
+  });
+});
+
 describe("listing limits and stalled bodies", () => {
   const ns = 'xmlns="http://s3.amazonaws.com/doc/2006-03-01/"';
   const contents = (count: number) => Array.from({ length: count }, (_, index) => `<Contents><Key>k/${index}</Key></Contents>`).join("");

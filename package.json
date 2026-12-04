@@ -1,6 +1,6 @@
 {
   "name": "@pablosla/core-reader",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Shared contract, ports and infrastructure adapters (Express, BullMQ, Redis, S3) for the manufacturer readers.",
   "license": "MIT",
   "repository": {
@@ -123,6 +123,7 @@
   },
   "peerDependencies": {
     "@aws-sdk/client-s3": "^3.1148.0",
+    "@aws-sdk/lib-storage": "^3.1148.0",
     "@aws-sdk/s3-request-presigner": "^3.1148.0",
     "@smithy/core": "^3.41.0",
     "@smithy/fetch-http-handler": "^5.8.0",
@@ -135,6 +136,9 @@
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-s3": {
+      "optional": true
+    },
+    "@aws-sdk/lib-storage": {
       "optional": true
     },
     "@aws-sdk/s3-request-presigner": {
@@ -161,6 +165,7 @@
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "3.1170.0",
+    "@aws-sdk/lib-storage": "3.1170.0",
     "@aws-sdk/s3-request-presigner": "3.1170.0",
     "@smithy/core": "3.41.0",
     "@smithy/fetch-http-handler": "5.8.1",

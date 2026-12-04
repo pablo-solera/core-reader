@@ -184,6 +184,16 @@ export function createAwsObjectStorage(settings: AwsStorageSettings, requestHand
     getObjectStream,
     putJson: (key: string, value: unknown) => store.putJson(key, value, true),
     putJsonCompact: (key: string, value: unknown) => store.putJson(key, value, false),
+    /**
+     * Uploads a stream (or bytes) in parts, so a large export never has to fit in memory. Needs the optional peer `@aws-sdk/lib-storage`.
+     * `onBytes` is called as data is read, for example to count the size without buffering it.
+     */
+    async putStream(key: string, body: Readable | Uint8Array | string, contentType: string, options: { partSizeBytes?: number; onBytes?: (total: number) => void } = {}): Promise<void> {
+      const { Upload } = await import("@aws-sdk/lib-storage");
+      const upload = new Upload({ client, params: { Bucket: settings.bucket, Key: key, Body: body, ContentType: contentType }, partSize: options.partSizeBytes ?? 8 * 1024 * 1024, queueSize: 2, leavePartsOnError: false });
+      if (options.onBytes) upload.on("httpUploadProgress", progress => options.onBytes!(progress.loaded ?? 0));
+      await upload.done();
+    },
     /** Stores arbitrary bytes or text, for example a generated workbook. */
     putObject: (key: string, body: string | Uint8Array, contentType: string) => store.putObject(key, body, contentType),
     deletePrefix: (prefix: string) => store.deletePrefix(prefix, settings.isDeletablePrefix ?? (() => false)),
