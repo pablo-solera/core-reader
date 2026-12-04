@@ -16,11 +16,12 @@ for i = 1, #KEYS - 1 do
   if not owner then
     redis.call('SET', KEYS[i], token, 'EX', ttl)
     created[i] = true
-  elseif string.sub(owner, 1, string.len(prefix)) == prefix then
+  elseif owner == ARGV[1] or string.sub(owner, 1, string.len(prefix)) == prefix then
+    -- The request's own lock: either a token of this kit or a plain request id written by an earlier lock implementation.
     redis.call('EXPIRE', KEYS[i], ttl)
   else
     for j = 1, i - 1 do if created[j] then redis.call('DEL', KEYS[j]) end end
-    return {0, owner}
+    return {0, owner, i}
   end
 end
 for i = 1, #KEYS - 1 do redis.call('SADD', KEYS[#KEYS], ARGV[i + 3]) end
@@ -33,7 +34,7 @@ local prefix = ARGV[1] .. ':'
 local count = #KEYS - 1
 for i = 1, count do
   local owner = redis.call('GET', KEYS[i])
-  if owner and string.sub(owner, 1, string.len(prefix)) == prefix then redis.call('DEL', KEYS[i]) end
+  if owner and (owner == ARGV[1] or string.sub(owner, 1, string.len(prefix)) == prefix) then redis.call('DEL', KEYS[i]) end
   redis.call('SREM', KEYS[#KEYS], ARGV[i + 1])
 end
 if redis.call('SCARD', KEYS[#KEYS]) == 0 then redis.call('DEL', KEYS[#KEYS]) end
@@ -45,7 +46,7 @@ local prefix = ARGV[1] .. ':'
 local ttl = tonumber(ARGV[2])
 for i = 1, #KEYS - 1 do
   local owner = redis.call('GET', KEYS[i])
-  if owner and string.sub(owner, 1, string.len(prefix)) == prefix then redis.call('EXPIRE', KEYS[i], ttl) end
+  if owner and (owner == ARGV[1] or string.sub(owner, 1, string.len(prefix)) == prefix) then redis.call('EXPIRE', KEYS[i], ttl) end
 end
 if #KEYS > 1 then redis.call('EXPIRE', KEYS[#KEYS], ttl) end
 return 1
@@ -79,10 +80,11 @@ export function createFolderLocks(client: FolderLockRedis, options: FolderLocksO
       if (!unique.length) return [];
       const hashes = unique.map(hashPath);
       const lockKeys = hashes.map(lockKey);
-      const result = await client.eval(claimScript, lockKeys.length + 1, ...lockKeys, ownersKey(requestId), requestId, randomUUID(), options.ttlSeconds, ...hashes) as [number, string?];
+      const result = await client.eval(claimScript, lockKeys.length + 1, ...lockKeys, ownersKey(requestId), requestId, randomUUID(), options.ttlSeconds, ...hashes) as [number, string?, number?];
       if (Number(result[0]) !== 1) {
         const owner = String(result[1] ?? "unknown");
-        throw new ConflictError(`Extraction already has a queued or active job: ${owner}`, { owner });
+        const path = unique[Number(result[2] ?? 0) - 1];
+        throw new ConflictError(`Extraction already has a queued or active job: ${owner}`, { owner, ...(path ? { path } : {}) });
       }
       return unique;
     },
