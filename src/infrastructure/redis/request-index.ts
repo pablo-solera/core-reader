@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Redis } from "ioredis";
+import { UnavailableError } from "../../domain/errors.js";
 import { createKeyspace } from "./keyspace.js";
 
 export type RequestIndexRedis = Pick<Redis, "set" | "exists" | "eval" | "zadd" | "pexpire" | "zremrangebyscore" | "zrangebyscore" | "zrevrangebyscore" | "mget" | "zrem">;
@@ -12,6 +13,8 @@ export type RequestIndexOptions = {
   stateKey(requestId: string): string;
 };
 
+const INIT_LOCK_MS = 30_000;
+const INIT_POLL_MS = 100;
 const releaseIndexLockScript = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
 
 export function createRedisRequestIndex(redis: RequestIndexRedis, options: RequestIndexOptions) {
@@ -19,23 +22,26 @@ export function createRedisRequestIndex(redis: RequestIndexRedis, options: Reque
   const indexKey = key(options.resource ?? "labours", "index");
   const readyKey = key(options.resource ?? "labours", "index", "ready");
 
-  async function dropMissing(ids: string[]) {
-    if (!ids.length) return;
+  /** Removes from the index the requests whose state has expired and returns the ones that still have a state. */
+  async function dropMissing(ids: string[]): Promise<string[]> {
+    if (!ids.length) return ids;
     const values = await redis.mget(...ids.map(options.stateKey));
     const missing = ids.filter((_id, index) => values[index] === null);
     if (missing.length) await redis.zrem(indexKey, ...missing);
+    return ids.filter((_id, index) => values[index] !== null);
   }
 
   async function initialize() {
     const lockKey = `${readyKey}:lock`;
     const token = randomUUID();
-    if (await redis.set(lockKey, token, "PX", 30000, "NX") !== "OK") {
+    if (await redis.set(lockKey, token, "PX", INIT_LOCK_MS, "NX") !== "OK") {
       if (await redis.exists(readyKey)) return;
-      for (let attempt = 0; attempt < 50; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
+      // The initializer holds the lock for at most INIT_LOCK_MS, so waiting that long covers a large index.
+      for (let waited = 0; waited <= INIT_LOCK_MS; waited += INIT_POLL_MS) {
+        await new Promise(resolve => setTimeout(resolve, INIT_POLL_MS));
         if (await redis.exists(readyKey)) return;
       }
-      throw new Error("Timed out waiting for request index initialization");
+      throw new UnavailableError("Timed out waiting for the request index to initialize");
     }
     try {
       if (await redis.exists(readyKey)) {
@@ -79,9 +85,7 @@ export function createRedisRequestIndex(redis: RequestIndexRedis, options: Reque
       await ensure();
       const cutoff = Date.now() - options.ttlMs;
       await redis.zremrangebyscore(indexKey, "-inf", cutoff);
-      const ids = await redis.zrangebyscore(indexKey, cutoff, "+inf");
-      await dropMissing(ids);
-      return ids;
+      return dropMissing(await redis.zrangebyscore(indexKey, cutoff, "+inf"));
     },
     async fetchRequestIds(cutoff: number, after: { score: number; requestId: string } | null, limit: number): Promise<string[]> {
       if (!after) return redis.zrevrangebyscore(indexKey, "+inf", cutoff, "LIMIT", 0, limit);

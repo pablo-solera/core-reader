@@ -87,6 +87,17 @@ describe("Redis request index", () => {
     expect(await index.requestIds()).toEqual(["present"]);
   });
 
+  test("requestIds leaves out a request whose state expired after the index was initialized", async () => {
+    const redis = fakeRedis();
+    const index = createRedisRequestIndex(redis, { namespace: "x", ttlMs: 60_000, stateKey });
+    await index.add({ requestId: "alive", createdAt: new Date().toISOString() });
+    await index.add({ requestId: "expired", createdAt: new Date().toISOString() });
+    await redis.set("state:alive", "{}", "PX", 60000);
+    await index.ensure();
+    expect(await index.requestIds()).toEqual(["alive"]);
+    expect(await redis.zrangebyscore(index.key, "-inf", "+inf")).toEqual(["alive"]);
+  });
+
   test("ignores entries without a valid createdAt", async () => {
     const redis = fakeRedis();
     const index = createRedisRequestIndex(redis, { namespace: "x", ttlMs: 60_000, stateKey });
@@ -142,6 +153,26 @@ describe("listRequestsPage", () => {
     const list = await setup();
     const page = await list(undefined, 10);
     expect(page).toEqual({ items: ["r5", "r4", "r2", "r1"], nextCursor: null });
+  });
+
+  test("a state that yields several items never makes a page larger than the limit and loses nothing", async () => {
+    const redis = fakeRedis();
+    const index = createRedisRequestIndex(redis, { namespace: "x", ttlMs: 10 * 365 * 24 * 3600_000, stateKey: id => `state:${id}` });
+    for (const state of states) { await index.add(state); await redis.set(`state:${state.requestId}`, JSON.stringify(state), "PX", 1000); }
+    const list = (cursor: string | undefined) => listRequestsPage<State, string>(cursor, 3, {
+      ensureIndex: index.ensure, cutoff: () => 0, pruneExpired: index.pruneExpired, fetchRequestIds: index.fetchRequestIds,
+      fetchStates: async ids => (await redis.mget(...ids.map(id => `state:${id}`))).map(value => value ? JSON.parse(value) as State : null),
+      removeMissing: index.remove, summarize: state => [`${state.requestId}-a`, `${state.requestId}-b`],
+    });
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await list(cursor);
+      expect(page.items.length).toBeLessThanOrEqual(3);
+      seen.push(...page.items);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    expect(seen).toEqual(states.slice().reverse().flatMap(state => [`${state.requestId}-a`, `${state.requestId}-b`]));
   });
 
   test("rejects an invalid cursor", async () => {

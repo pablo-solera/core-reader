@@ -257,6 +257,12 @@ function fakeRedis() {
     exists: async (key: string) => data.has(key) ? 1 : 0,
     pttl: async (key: string) => data.has(key) ? 1000 : -2,
     eval: async (script: string, _keys: number, key: string, expected: string, next?: string, ttl?: number) => {
+      if (script.includes("local owner")) {
+        const owner = data.get(key)?.value;
+        if (owner !== undefined && owner !== expected) return 0;
+        data.set(key, { value: expected, ttl: Number(next) });
+        return 1;
+      }
       if (script.includes("'SET'")) {
         if (data.get(key)?.value !== expected) return 0;
         data.set(key, { value: String(next), ttl: Number(ttl) });
@@ -291,6 +297,15 @@ describe("Redis job repository and run state", () => {
     expect(redis.data.has("svc:request:a:cancel")).toBe(true);
     await flags.clear("a");
     expect(await flags.isRequested("a")).toBe(false);
+  });
+
+  test("a replaced run cannot take over the heartbeat of the run that replaced it", async () => {
+    const redis = fakeRedis();
+    const heartbeat = createRunHeartbeat(redis as never, { namespace: "svc", scope: "labour" });
+    expect(await heartbeat.beat("a", "run-1")).toBe(true);
+    expect(await heartbeat.beat("a", "run-1")).toBe(true);
+    expect(await heartbeat.beat("a", "run-2")).toBe(false);
+    expect(redis.data.get("svc:labour:a:heartbeat")?.value).toBe("run-1");
   });
 
   test("the run heartbeat is released only by the run that wrote it", async () => {

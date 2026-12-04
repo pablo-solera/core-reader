@@ -38,7 +38,7 @@ export async function listRequestsPage<TState extends { requestId: string; creat
       const state = states[index];
       if (state) {
         const matching = dependencies.summarize(state);
-        if (matching.length && items.length === count) {
+        if (matching.length && items.length + matching.length > count) {
           hasMore = true;
           continuation = lastScanned;
           break;
