@@ -8,7 +8,7 @@ const logger = () => {
   return { events, logger: { info: (e: string) => { events.push(e); }, warn: (e: string) => { events.push(e); }, error: (e: string) => { events.push(e); } } };
 };
 
-function fakeWorker(closeImpl: () => Promise<unknown> = async () => undefined) {
+function fakeWorker(closeImpl: (force?: boolean) => Promise<unknown> = async () => undefined) {
   const handlers = new Map<string, (...args: any[]) => void>();
   return { handlers, on: (event: string, handler: (...args: any[]) => void) => { handlers.set(event, handler); }, close: closeImpl };
 }
@@ -96,6 +96,55 @@ describe("worker runtime", () => {
     await new Promise(resolve => setTimeout(resolve, 80));
     expect(s.log.events).toContain("worker_singleton_lock_lost");
     expect(s.exits).toEqual([1]);
+  });
+});
+
+describe("worker runtime startup failures", () => {
+  test("a failing recovery releases the lock, stops the heartbeat and rethrows", async () => {
+    const s = setup({ recover: async () => { throw new Error("redis down"); } });
+    await expect(createWorkerRuntime(s.options as never)).rejects.toThrow("redis down");
+    expect(s.lock.calls).toContain("release");
+    const renewals = s.lock.calls.filter(call => call === "renew").length;
+    await new Promise(resolve => setTimeout(resolve, 40));
+    expect(s.lock.calls.filter(call => call === "renew")).toHaveLength(renewals);
+  });
+
+  test("a failing worker creation releases the lock", async () => {
+    const s = setup({ createWorker: async () => { throw new Error("no queue"); } });
+    await expect(createWorkerRuntime(s.options as never)).rejects.toThrow("no queue");
+    expect(s.lock.calls).toContain("release");
+  });
+
+  test("listeners are attached before recovery and the worker starts only after it", async () => {
+    const order: string[] = [];
+    const worker = fakeWorker();
+    const s = setup({
+      recover: async () => { order.push(worker.handlers.has("stalled") && worker.handlers.has("error") ? "recover-with-listeners" : "recover-without-listeners"); },
+      start: async () => { order.push("start"); },
+    }, worker);
+    await createWorkerRuntime(s.options as never);
+    expect(order).toEqual(["recover-with-listeners", "start"]);
+  });
+
+  test("losing the lock aborts in-flight work: the hook gets the signal and the worker closes forcefully", async () => {
+    const forced: Array<boolean | undefined> = [];
+    const signals: string[] = [];
+    const s = setup({ onShuttingDown: signal => { signals.push(signal); } }, fakeWorker(async force => { forced.push(force); }));
+    let renewals = 0;
+    s.options.workerLock = { ...s.lock, renew: async () => ++renewals < 3 } as never;
+    await createWorkerRuntime(s.options as never);
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(signals).toEqual(["LOCK_LOST"]);
+    expect(forced).toEqual([true]);
+  });
+
+  test("a normal shutdown closes the worker gracefully", async () => {
+    const forced: Array<boolean | undefined> = [];
+    const s = setup({}, fakeWorker(async force => { forced.push(force); }));
+    await createWorkerRuntime(s.options as never);
+    s.trigger("SIGTERM");
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(forced).toEqual([false]);
   });
 });
 
