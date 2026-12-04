@@ -9,6 +9,13 @@ describe("swaggerDocsHtml", () => {
     expect(html).toContain('url:"/openapi.json"');
     expect(swaggerDocsHtml("x", "/spec.json")).toContain('url:"/spec.json"');
   });
+
+  test("loads a pinned Swagger UI with integrity hashes instead of whatever unpkg serves latest", () => {
+    const html = swaggerDocsHtml("x");
+    expect(html).not.toContain("swagger-ui-dist/swagger-ui");
+    expect(html.match(/swagger-ui-dist@\d+\.\d+\.\d+/g)).toHaveLength(2);
+    expect(html.match(/integrity="sha384-/g)).toHaveLength(2);
+  });
 });
 
 describe("createJsonLogger", () => {
@@ -20,5 +27,14 @@ describe("createJsonLogger", () => {
     logger.warn("slow");
     logger.error("boom", { code: "X" });
     expect(lines).toEqual(['i:{"event":"started","port":1}', 'w:{"event":"slow"}', 'e:{"event":"boom","code":"X"}']);
+  });
+
+  test("never throws on circular data, BigInt or Error values", () => {
+    const lines: string[] = [];
+    const logger = createJsonLogger({ info: (v: string) => lines.push(v), warn: () => undefined, error: () => undefined } as never);
+    const circular: Record<string, unknown> = { name: "a" };
+    circular.self = circular;
+    logger.info("odd", { circular, big: 10n, error: new Error("bad") });
+    expect(JSON.parse(lines[0]!)).toEqual({ event: "odd", circular: { name: "a", self: "[Circular]" }, big: "10", error: { name: "Error", message: "bad" } });
   });
 });

@@ -162,6 +162,21 @@ describe("startApi", () => {
     expect(log.events).toEqual(["api_listening", "api_shutdown_started"]);
   });
 
+  test("connections that are still open after the timeout are closed so shutdown cannot hang", async () => {
+    const log = logger();
+    const closed: string[] = [];
+    let finish: ((e?: Error) => void) | undefined;
+    const app = { listen: (_p: number, _h: string, cb: () => void) => { cb(); return {
+      close: (done: (e?: Error) => void) => { finish = done; },
+      closeIdleConnections: () => { closed.push("idle"); },
+      closeAllConnections: () => { closed.push("all"); finish?.(); },
+    }; } };
+    const { shutdown } = startApi({ app, host: "h", port: 1, logger: log.logger, close: async () => undefined, shutdownTimeoutMs: 20, registerSignals: () => undefined });
+    await shutdown("SIGTERM");
+    expect(closed).toEqual(["idle", "all"]);
+    expect(log.events).toContain("api_shutdown_forced");
+  });
+
   test("a close error is logged and sets a failing exit code", async () => {
     const log = logger();
     const previous = process.exitCode;
