@@ -38,4 +38,16 @@ suite("folder locks against a real Redis", () => {
     await locks("one").renew("r5");
     expect((await locks("one").ownedHashes("r5")).length).toBe(1);
   });
+
+  test("a conflict names the folder that belongs to another request, and a plain request id from an older lock counts as the request's own", async () => {
+    const lock = locks();
+    await lock.claim("r7", ["BMW/p", "BMW/q"]);
+    const error = await lock.claim("r8", ["BMW/free", "BMW/q"]).catch(value => value);
+    expect(error).toMatchObject({ code: "CONFLICT", details: { path: "BMW/q" } });
+    await redis.set(`${namespace}:folder-lock:${lock.hashPath("BMW/old")}`, "r9", "EX", 30);
+    expect(await lock.claim("r9", ["BMW/old"])).toEqual(["BMW/old"]);
+    await expect(lock.claim("r10", ["BMW/old"])).rejects.toMatchObject({ code: "CONFLICT" });
+    await lock.release("r9", ["BMW/old"]);
+    expect(await lock.claim("r10", ["BMW/old"])).toEqual(["BMW/old"]);
+  });
 });

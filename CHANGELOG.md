@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-04
+
+### Changed
+- **folder locks**: a conflict names the folder (`details.path`), and a plain request id written by an earlier lock implementation counts as the request's own lock, so a service can switch to `createFolderLocks` without blocking its in-flight requests.
+
 ## [0.7.2] - 2026-12-04
 
 ### Fixed
