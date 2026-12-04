@@ -11,7 +11,7 @@ const requirements: Array<{ prefix: string; peers: string[] }> = [
   { prefix: "application/", peers: ["zod"] },
   { prefix: "infrastructure/redis/", peers: ["ioredis"] },
   { prefix: "infrastructure/bullmq/", peers: ["bullmq", "ioredis"] },
-  { prefix: "infrastructure/s3/aws-storage", peers: ["@aws-sdk/client-s3", "@aws-sdk/s3-request-presigner", "@smithy/fetch-http-handler"] },
+  { prefix: "infrastructure/s3/aws-storage", peers: ["@aws-sdk/client-s3", "@aws-sdk/s3-request-presigner", "@smithy/core", "@smithy/fetch-http-handler"] },
   { prefix: "infrastructure/s3/archive", peers: ["archiver"] },
   { prefix: "infrastructure/sql/", peers: ["mssql"] },
 ];

@@ -1,6 +1,6 @@
 {
   "name": "@pablosla/core-reader",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Shared contract, ports and infrastructure adapters (Express, BullMQ, Redis, S3) for the manufacturer readers.",
   "license": "MIT",
   "repository": {
@@ -15,6 +15,7 @@
     "@types/node": "24.19.2"
   },
   "exports": {
+    "./package.json": "./package.json",
     "./contract/v1": {
       "types": "./dist/contract/v1.d.ts",
       "import": "./dist/contract/v1.js"
@@ -112,7 +113,7 @@
     "templates"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "test": "bun test",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "prepublishOnly": "bun run typecheck && bun test && bun run build"
@@ -122,7 +123,9 @@
   },
   "peerDependencies": {
     "@aws-sdk/client-s3": "^3.1148.0",
+    "@aws-sdk/lib-storage": "^3.1148.0",
     "@aws-sdk/s3-request-presigner": "^3.1148.0",
+    "@smithy/core": "^3.41.0",
     "@smithy/fetch-http-handler": "^5.8.0",
     "archiver": "^8.0.0",
     "bullmq": "^6.3.12",
@@ -135,7 +138,13 @@
     "@aws-sdk/client-s3": {
       "optional": true
     },
+    "@aws-sdk/lib-storage": {
+      "optional": true
+    },
     "@aws-sdk/s3-request-presigner": {
+      "optional": true
+    },
+    "@smithy/core": {
       "optional": true
     },
     "@smithy/fetch-http-handler": {
@@ -156,7 +165,9 @@
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "3.1170.0",
+    "@aws-sdk/lib-storage": "3.1170.0",
     "@aws-sdk/s3-request-presigner": "3.1170.0",
+    "@smithy/core": "3.41.0",
     "@smithy/fetch-http-handler": "5.8.1",
     "@types/bun": "1.4.4",
     "@types/express": "5.0.6",

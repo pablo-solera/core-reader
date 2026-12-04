@@ -5,6 +5,10 @@ import { RequestAbortedError } from "../src/shared/retry.js";
 const options = { namespace: "mercedes-reader", perSecond: 3, maxCooldownMs: 1800000, minTimeMs: 25 };
 
 describe("Redis rate limiter", () => {
+  test("rejects a rate that is not a positive integer", () => {
+    for (const perSecond of [0, -1, 0.5, Number.NaN]) expect(() => createRedisRateLimiter({ async eval() { return 0; } }, { ...options, perSecond })).toThrow(RangeError);
+  });
+
   test("derives namespaced keys", () => {
     expect(rateLimitKeys("x:")).toMatchObject({ cooldown: "x:rate:cooldown", waiters: "x:rate:waiters", waitersSeen: "x:rate:waiters-seen", count: "x:rate:429-count", lastLog: "x:rate:last-log" });
   });

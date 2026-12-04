@@ -27,8 +27,10 @@ export type WorkerRuntimeOptions<W extends RuntimeWorker> = {
   prepare?(): Promise<void>;
   /** Runs after the worker exists, to requeue interrupted work; its result is logged as `recovered`. */
   recover?(): Promise<unknown>;
-  /** Called as soon as a shutdown starts, before the worker is closed. */
-  onShuttingDown?(): void;
+  /** Starts consuming, after the listeners are attached and `recover` has run. Create the worker with `autorun: false` and call `worker.run()` here; without it the worker is expected to run on its own. */
+  start?(worker: W): Promise<void> | void;
+  /** Called as soon as a shutdown starts, before the worker is closed. On `LOCK_LOST` another worker may already own the queue: abort in-flight work here. */
+  onShuttingDown?(signal: string): void;
   /** Releases the service dependencies (Redis, queues, SQL). */
   close(): Promise<void>;
   shutdownTimeoutMs?: number;
@@ -48,40 +50,51 @@ export async function createWorkerRuntime<W extends RuntimeWorker>(options: Work
   await options.prepare?.();
   const token = crypto.randomUUID();
   if (!await workerLock.acquire(token)) throw new Error(`A ${options.service} worker is already active; refusing to start a duplicate worker`);
-  await workerLock.renew(token);
-  const heartbeat = setInterval(() => {
-    void workerLock.renew(token).then(alive => {
-      if (!alive) { logger.error("worker_singleton_lock_lost"); void shutdown("LOCK_LOST"); }
-    }).catch(error => logger.error("worker_heartbeat_failed", { error: message(error) }));
-  }, options.heartbeatEveryMs ?? defaultHeartbeatEveryMs);
-  heartbeat.unref();
-
-  const worker = await options.createWorker();
-  const recovered = options.recover ? await options.recover() : undefined;
-  worker.on("ready", () => logger.info("worker_ready", { queue: options.queueName, ...(options.recover ? { recovered } : {}) }));
-  worker.on("completed", (job: any, result: any) => logger.info("job_completed", { jobId: job.id, requestId: job.data?.requestId, result: result?.kind }));
-  worker.on("failed", (job: any, error: Error) => { if (job) logger.error("job_failed", { jobId: job.id, requestId: job.data?.requestId, attempt: job.attemptsMade, error: error.message }); });
-  worker.on("stalled", (jobId: string) => logger.warn("job_stalled_recovered", { jobId }));
-  worker.on("error", (error: Error) => logger.error("worker_error", { error: error.message }));
-
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let worker!: W;
+  let recovered: unknown;
   let shuttingDown = false;
+  try {
+    await workerLock.renew(token);
+    heartbeat = setInterval(() => {
+      void workerLock.renew(token).then(alive => {
+        if (!alive) { logger.error("worker_singleton_lock_lost"); void shutdown("LOCK_LOST"); }
+      }).catch(error => logger.error("worker_heartbeat_failed", { error: message(error) }));
+    }, options.heartbeatEveryMs ?? defaultHeartbeatEveryMs);
+    heartbeat.unref();
+
+    worker = await options.createWorker();
+    worker.on("ready", () => logger.info("worker_ready", { queue: options.queueName, ...(options.recover ? { recovered } : {}) }));
+    worker.on("completed", (job: any, result: any) => logger.info("job_completed", { jobId: job.id, requestId: job.data?.requestId, result: result?.kind }));
+    worker.on("failed", (job: any, error: Error) => { if (job) logger.error("job_failed", { jobId: job.id, requestId: job.data?.requestId, attempt: job.attemptsMade, error: error.message }); });
+    worker.on("stalled", (jobId: string) => logger.warn("job_stalled_recovered", { jobId }));
+    worker.on("error", (error: Error) => logger.error("worker_error", { error: error.message }));
+    recovered = options.recover ? await options.recover() : undefined;
+    await options.start?.(worker);
+  } catch (error) {
+    if (heartbeat) clearInterval(heartbeat);
+    await Promise.resolve(workerLock.release(token)).catch(() => undefined);
+    throw error;
+  }
+
   async function shutdown(signal: string) {
     if (shuttingDown) return;
     shuttingDown = true;
-    options.onShuttingDown?.();
+    options.onShuttingDown?.(signal);
     logger.info("worker_shutdown_started", { signal });
     let timer: ReturnType<typeof setTimeout> | undefined;
     let forced = false;
-    try { await Promise.race([worker.close(false), new Promise<void>(resolve => { timer = setTimeout(() => { forced = true; resolve(); }, options.shutdownTimeoutMs ?? defaultShutdownTimeoutMs); })]); }
+    const lockLost = signal === "LOCK_LOST";
+    try { await Promise.race([worker.close(lockLost), new Promise<void>(resolve => { timer = setTimeout(() => { forced = true; resolve(); }, options.shutdownTimeoutMs ?? defaultShutdownTimeoutMs); })]); }
     catch (error) { logger.error("worker_close_failed", { signal, error: message(error) }); forced = true; }
     if (timer) clearTimeout(timer);
-    clearInterval(heartbeat);
+    if (heartbeat) clearInterval(heartbeat);
     await Promise.resolve(workerLock.clearHeartbeat(token)).catch(() => undefined);
     if (forced) logger.warn("worker_shutdown_forced", { signal, detail: "Leaving the singleton lease to expire so BullMQ recovers the job" });
     else await Promise.resolve(workerLock.release(token)).catch(() => undefined);
     await options.close().catch(() => undefined);
     logger.info("worker_shutdown_complete", { signal });
-    exit(signal === "LOCK_LOST" ? 1 : 0);
+    exit(lockLost ? 1 : 0);
   }
   (options.registerSignals ?? (handler => {
     process.on("SIGINT", () => { void handler("SIGINT"); });

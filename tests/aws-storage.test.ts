@@ -82,6 +82,45 @@ describe("listPrefixes", () => {
   });
 });
 
+describe("putStream", () => {
+  test("uploads a stream with its content type without buffering it as one string", async () => {
+    const seen: { method?: string; type?: string; path?: string } = {};
+    const storage = createAwsObjectStorage(settings, handlerReturning(request => {
+      seen.method = request.method; seen.type = request.headers["content-type"]; seen.path = request.path;
+      return { statusCode: 200, headers: { etag: '"abc"' }, body: Readable.from([""]) };
+    }));
+    let reported = 0;
+    await storage.putStream("exports/a.tar.gz", Readable.from([Buffer.from("hello "), Buffer.from("world")]), "application/gzip", { onBytes: total => { reported = total; } });
+    expect(seen).toMatchObject({ method: "PUT", type: "application/gzip" });
+    expect(seen.path).toContain("exports/a.tar.gz");
+    expect(reported).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("listing limits and stalled bodies", () => {
+  const ns = 'xmlns="http://s3.amazonaws.com/doc/2006-03-01/"';
+  const contents = (count: number) => Array.from({ length: count }, (_, index) => `<Contents><Key>k/${index}</Key></Contents>`).join("");
+
+  test("listPrefixes of the bucket root lists the root, not a folder called /", async () => {
+    let seen: unknown;
+    const storage = createAwsObjectStorage(settings, handlerReturning(request => { seen = request.query.prefix; return xml(`<ListBucketResult ${ns}><IsTruncated>false</IsTruncated><CommonPrefixes><Prefix>BMW/</Prefix></CommonPrefixes></ListBucketResult>`); }));
+    expect(await storage.listPrefixes("")).toEqual(["BMW/"]);
+    expect(seen === "" || seen === undefined).toBe(true);
+  });
+
+  test("a prefix with more objects than the limit fails as PAYLOAD_TOO_LARGE with the limit in the details", async () => {
+    const storage = createAwsObjectStorage({ ...settings, maxListedObjects: 2 }, handlerReturning(() => xml(`<ListBucketResult ${ns}><IsTruncated>false</IsTruncated>${contents(3)}</ListBucketResult>`)));
+    await expect(storage.listObjects("k/")).rejects.toMatchObject({ code: "PAYLOAD_TOO_LARGE", details: { prefix: "k/", limit: 2 } });
+  });
+
+  test("a body that stops sending data fails instead of hanging the reader", async () => {
+    const stalled = new Readable({ read() { /* never produces data */ } });
+    const storage = createAwsObjectStorage({ ...settings, requestTimeoutMs: 40 }, handlerReturning(() => ({ statusCode: 200, headers: {}, body: stalled })));
+    const stream = await storage.getObjectStream("a/b.json");
+    await expect((async () => { for await (const _chunk of stream) { /* drain */ } })()).rejects.toThrow("stalled");
+  });
+});
+
 describe("getObjectStream", () => {
   const storageWithBody = (body: unknown) => createAwsObjectStorage(settings, handlerReturning(() => ({ statusCode: 200, headers: { "content-type": "application/json" }, body })));
   async function read(stream: NodeJS.ReadableStream) {

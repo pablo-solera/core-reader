@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import express from "express";
 import { createServer, type Server } from "node:http";
-import { NotAvailableError, ApplicationError, ValidationError } from "../src/domain/errors.js";
+import { NotAvailableError, ApplicationError, UnavailableError, UpstreamError, ValidationError } from "../src/domain/errors.js";
+import { RequestAbortedError } from "../src/shared/retry.js";
 import { readerErrorMiddleware, readerNotFoundMiddleware } from "../src/interfaces/http/express/error-middleware.js";
 import { createSystemRouter } from "../src/interfaces/http/express/system-router.js";
 import { createTransformerRouter, deriveTransformerCapabilities, type TransformerResourceHandlers } from "../src/interfaces/http/express/transformer-router.js";
@@ -200,6 +201,24 @@ describe("job lifecycle", () => {
     expect(decideFailure(new ApplicationError("NOT_AVAILABLE", "x"), { attemptsMade: 0, attempts: 3 }, { retry: "transient" }).unrecoverable).toBe(true);
   });
 
+  test("a cancellation is never retried, whatever the policy", () => {
+    expect(decideFailure(new RequestAbortedError(), { attemptsMade: 0, attempts: 3 }).unrecoverable).toBe(true);
+    expect(decideFailure(new RequestAbortedError(), { attemptsMade: 0, attempts: 3 }, { retry: "transient" }).retrying).toBe(false);
+  });
+
+  test("UNAVAILABLE and UPSTREAM_ERROR come from outside the request, so the policy decides", () => {
+    expect(decideFailure(new UpstreamError("bmw 500"), { attemptsMade: 0, attempts: 3 })).toEqual({ unrecoverable: false, retrying: true });
+    expect(decideFailure(new UnavailableError("redis"), { attemptsMade: 0, attempts: 3 })).toEqual({ unrecoverable: false, retrying: true });
+    expect(decideFailure(new UpstreamError("bad shape"), { attemptsMade: 0, attempts: 3 }, { retry: "transient" }).unrecoverable).toBe(true);
+    const network = new UpstreamError("bmw", undefined, { cause: Object.assign(new Error("x"), { code: "ECONNRESET" }) });
+    expect(decideFailure(network, { attemptsMade: 0, attempts: 3 }, { retry: "transient" }).retrying).toBe(true);
+  });
+
+  test("an error marked transient (a token endpoint failure) is retried under the transient policy", () => {
+    expect(isTransientNetworkError(Object.assign(new Error("token"), { transient: true }))).toBe(true);
+    expect(isTransientNetworkError(Object.assign(new Error("token"), { transient: false }))).toBe(false);
+  });
+
   test("policy all retries any other error until the attempts run out", () => {
     expect(decideFailure(new Error("x"), { attemptsMade: 0, attempts: 2 })).toEqual({ unrecoverable: false, retrying: true });
     expect(decideFailure(new Error("x"), { attemptsMade: 1, attempts: 2 })).toEqual({ unrecoverable: false, retrying: false });
@@ -237,12 +256,20 @@ function fakeRedis() {
     del: async (key: string) => data.delete(key),
     exists: async (key: string) => data.has(key) ? 1 : 0,
     pttl: async (key: string) => data.has(key) ? 1000 : -2,
-    eval: async (_script: string, _keys: number, key: string, owner: string) => { if (data.get(key)?.value === owner) { data.delete(key); return 1; } return 0; },
-    watch: async () => "OK", unwatch: async () => "OK",
-    multi() {
-      const ops: Array<() => void> = [];
-      const chain = { set(key: string, value: string, _mode: "EX", ttl: number) { ops.push(() => { data.set(key, { value, ttl }); }); return chain; }, exec: async () => { ops.forEach(op => op()); return [[null, "OK"]] as Array<[Error | null, unknown]>; } };
-      return chain;
+    eval: async (script: string, _keys: number, key: string, expected: string, next?: string, ttl?: number) => {
+      if (script.includes("local owner")) {
+        const owner = data.get(key)?.value;
+        if (owner !== undefined && owner !== expected) return 0;
+        data.set(key, { value: expected, ttl: Number(next) });
+        return 1;
+      }
+      if (script.includes("'SET'")) {
+        if (data.get(key)?.value !== expected) return 0;
+        data.set(key, { value: String(next), ttl: Number(ttl) });
+        return 1;
+      }
+      if (data.get(key)?.value === expected) { data.delete(key); return 1; }
+      return 0;
     },
   };
   return redis;
@@ -270,6 +297,15 @@ describe("Redis job repository and run state", () => {
     expect(redis.data.has("svc:request:a:cancel")).toBe(true);
     await flags.clear("a");
     expect(await flags.isRequested("a")).toBe(false);
+  });
+
+  test("a replaced run cannot take over the heartbeat of the run that replaced it", async () => {
+    const redis = fakeRedis();
+    const heartbeat = createRunHeartbeat(redis as never, { namespace: "svc", scope: "labour" });
+    expect(await heartbeat.beat("a", "run-1")).toBe(true);
+    expect(await heartbeat.beat("a", "run-1")).toBe(true);
+    expect(await heartbeat.beat("a", "run-2")).toBe(false);
+    expect(redis.data.get("svc:labour:a:heartbeat")?.value).toBe("run-1");
   });
 
   test("the run heartbeat is released only by the run that wrote it", async () => {

@@ -33,7 +33,7 @@ describe("peer dependency check", () => {
 
   test("a complete project passes, and the S3 and archive modules bring their own peers", () => {
     const root = project({
-      "@pablosla/core-reader": "0.6.0", zod: "4.6.7", "@aws-sdk/client-s3": "1", "@aws-sdk/s3-request-presigner": "1", "@smithy/fetch-http-handler": "1", archiver: "8.0.0",
+      "@pablosla/core-reader": "0.6.0", zod: "4.6.7", "@aws-sdk/client-s3": "1", "@aws-sdk/s3-request-presigner": "1", "@smithy/core": "1", "@smithy/fetch-http-handler": "1", archiver: "8.0.0",
     }, 'import "@pablosla/core-reader/infrastructure/s3/aws-storage";\nimport "@pablosla/core-reader/infrastructure/s3/archive";\nimport "@pablosla/core-reader/contract/manifest";');
     expect(checkPeers(root).missing).toEqual([]);
     const without = project({ "@pablosla/core-reader": "^0.6.0", zod: "4" }, 'import "@pablosla/core-reader/infrastructure/s3/archive";');

@@ -54,6 +54,14 @@ describe("AccessTokenPool", () => {
     expect(await pool.get()).toBe("t3");
   });
 
+  test("a late renew with a token that was already replaced reuses the new token instead of asking for another", async () => {
+    const source = counter();
+    const pool = new AccessTokenPool(1, source.request, 0);
+    expect(await pool.get()).toBe("t1");
+    expect(await Promise.all([pool.renew("t1"), pool.renew("t1"), pool.renew("t1")])).toEqual(["t2", "t2", "t2"]);
+    expect(source.calls).toBe(2);
+  });
+
   test("spaces token requests", async () => {
     const times: number[] = [];
     const pool = new AccessTokenPool(2, async () => { times.push(Date.now()); return { access_token: `t${times.length}`, expires_in: 3600 }; }, 60);
@@ -77,6 +85,17 @@ describe("AccessTokenPool", () => {
 });
 
 describe("client credentials request", () => {
+  test("a token request that hangs is aborted by default instead of blocking every refresh", async () => {
+    const fetcher = ((_url: string, init: RequestInit) => new Promise((_resolve, reject) => { init.signal!.addEventListener("abort", () => reject(init.signal!.reason)); })) as unknown as typeof fetch;
+    const startedAt = Date.now();
+    await expect(createClientCredentialsRequest({ tokenUrl: "https://auth/token", clientId: "id", clientSecret: "s", timeoutMs: 30, fetch: fetcher })()).rejects.toBeInstanceOf(TokenError);
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+    let signal: AbortSignal | undefined;
+    const record = (async (_url: string, init: RequestInit) => { signal = init.signal ?? undefined; return Response.json({ access_token: "a" }); }) as unknown as typeof fetch;
+    await createClientCredentialsRequest({ tokenUrl: "https://auth/token", clientId: "id", clientSecret: "s", fetch: record })();
+    expect(signal).toBeDefined();
+  });
+
   const capture = (response: Response) => {
     const seen: { url?: string; init?: RequestInit } = {};
     const fetcher = (async (url: string, init: RequestInit) => { seen.url = url; seen.init = init; return response; }) as unknown as typeof fetch;

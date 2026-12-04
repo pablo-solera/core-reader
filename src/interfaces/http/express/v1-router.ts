@@ -4,6 +4,7 @@ import { capabilitiesSchema, contractVersion, createRequestSchema, requestStatus
 import type { V1Handlers, ResourceHandlers } from "../../../application/v1-handlers.js";
 import { ConflictError, NotFoundError, NotSupportedError, ValidationError } from "../../../domain/errors.js";
 import { errorBody } from "./error-middleware.js";
+import { checkServerOutput } from "./server-output.js";
 
 export type V1RouterOptions = {
   reader: string;
@@ -22,7 +23,7 @@ function deriveCapabilities(handlers: V1Handlers): ReaderCapabilities {
     resume: Boolean(resource?.resume),
     download: Boolean(resource?.download),
   });
-  return capabilitiesSchema.parse({ labours: capability(handlers.labours), parts: capability(handlers.parts), models: { options: Boolean(handlers.modelsOptions) } });
+  return checkServerOutput(capabilitiesSchema, { labours: capability(handlers.labours), parts: capability(handlers.parts), models: { options: Boolean(handlers.modelsOptions) } });
 }
 
 function unsupported(resource: Resource, action: keyof Capability): never {

@@ -30,3 +30,8 @@ export class NotSupportedError extends ApplicationError { constructor(message: s
 export class NotAvailableError extends ApplicationError { constructor(message: string, details?: Record<string, unknown>) { super("NOT_AVAILABLE", message, details); } }
 export class UpstreamError extends ApplicationError { constructor(message: string, details?: Record<string, unknown>, options?: ErrorOptions) { super("UPSTREAM_ERROR", message, details, options); } }
 export class UnavailableError extends ApplicationError { constructor(message: string, details?: Record<string, unknown>, options?: ErrorOptions) { super("UNAVAILABLE", message, details, options); } }
+
+/** The code of an application error, or INTERNAL_ERROR for anything else. */
+export function errorCodeOf(error: unknown): ApplicationErrorCode {
+  return error instanceof ApplicationError ? error.code : "INTERNAL_ERROR";
+}
