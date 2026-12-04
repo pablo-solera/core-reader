@@ -43,17 +43,33 @@ export type AwsStorageSettings = {
 
 const trimSlashes = (value: string) => value.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
 
-/** The request timeout stops applying once the headers arrive; this fails a body that then stalls instead of hanging the reader forever. */
-function failWhenIdle(stream: Readable, idleMs: number, key: string): Readable {
+/**
+ * The request timeout stops applying once the headers arrive; this fails a body that then stalls instead of hanging the reader forever.
+ * The timer runs only while the consumer is waiting for data (a slow consumer that stops reading is not a stalled download),
+ * and the source is not read until the consumer asks, so no chunk is lost between this wrapper and a later `pipe`.
+ */
+function failWhenIdle(source: Readable, idleMs: number, key: string): Readable {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const arm = () => {
+  const out = new Readable({
+    read() {
+      clearTimeout(timer);
+      timer = setTimeout(() => out.destroy(new Error(`S3 object ${key} stalled: no data for ${idleMs}ms`)), idleMs);
+      source.resume();
+    },
+    destroy(error, callback) {
+      clearTimeout(timer);
+      source.destroy();
+      callback(error);
+    },
+  });
+  source.on("data", chunk => {
     clearTimeout(timer);
-    timer = setTimeout(() => stream.destroy(new Error(`S3 object ${key} stalled: no data for ${idleMs}ms`)), idleMs);
-  };
-  arm();
-  stream.on("data", arm);
-  stream.once("close", () => clearTimeout(timer));
-  return stream;
+    if (!out.push(chunk)) source.pause();
+  });
+  source.on("end", () => { clearTimeout(timer); out.push(null); });
+  source.on("error", error => out.destroy(error));
+  source.pause();
+  return out;
 }
 
 export function createAwsObjectStorage(settings: AwsStorageSettings, requestHandler?: S3ClientConfig["requestHandler"]) {

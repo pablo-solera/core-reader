@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-04
+
+### Fixed
+- **s3**: the stalled-body guard of `getObjectStream` started the stream flowing, so a consumer that attached later (the ZIP archive) lost data. It now reads only when the consumer asks and times out only while the consumer is waiting.
+
 ## [0.7.1] - 2026-12-04
 
 ### Fixed

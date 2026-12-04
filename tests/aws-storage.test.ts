@@ -113,6 +113,15 @@ describe("listing limits and stalled bodies", () => {
     await expect(storage.listObjects("k/")).rejects.toMatchObject({ code: "PAYLOAD_TOO_LARGE", details: { prefix: "k/", limit: 2 } });
   });
 
+  test("a consumer that reads late loses no data and is not mistaken for a stalled download", async () => {
+    const storage = createAwsObjectStorage({ ...settings, requestTimeoutMs: 40 }, handlerReturning(() => ({ statusCode: 200, headers: {}, body: Readable.from([Buffer.from("one "), Buffer.from("two "), Buffer.from("three")]) })));
+    const stream = await storage.getObjectStream("a/b.json");
+    await new Promise(resolve => setTimeout(resolve, 150));
+    let text = "";
+    for await (const chunk of stream) text += Buffer.from(chunk as Buffer).toString();
+    expect(text).toBe("one two three");
+  });
+
   test("a body that stops sending data fails instead of hanging the reader", async () => {
     const stalled = new Readable({ read() { /* never produces data */ } });
     const storage = createAwsObjectStorage({ ...settings, requestTimeoutMs: 40 }, handlerReturning(() => ({ statusCode: 200, headers: {}, body: stalled })));
