@@ -237,12 +237,14 @@ function fakeRedis() {
     del: async (key: string) => data.delete(key),
     exists: async (key: string) => data.has(key) ? 1 : 0,
     pttl: async (key: string) => data.has(key) ? 1000 : -2,
-    eval: async (_script: string, _keys: number, key: string, owner: string) => { if (data.get(key)?.value === owner) { data.delete(key); return 1; } return 0; },
-    watch: async () => "OK", unwatch: async () => "OK",
-    multi() {
-      const ops: Array<() => void> = [];
-      const chain = { set(key: string, value: string, _mode: "EX", ttl: number) { ops.push(() => { data.set(key, { value, ttl }); }); return chain; }, exec: async () => { ops.forEach(op => op()); return [[null, "OK"]] as Array<[Error | null, unknown]>; } };
-      return chain;
+    eval: async (script: string, _keys: number, key: string, expected: string, next?: string, ttl?: number) => {
+      if (script.includes("'SET'")) {
+        if (data.get(key)?.value !== expected) return 0;
+        data.set(key, { value: String(next), ttl: Number(ttl) });
+        return 1;
+      }
+      if (data.get(key)?.value === expected) { data.delete(key); return 1; }
+      return 0;
     },
   };
   return redis;

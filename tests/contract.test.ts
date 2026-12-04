@@ -117,29 +117,20 @@ describe("reader API v1 contract", () => {
     expect(missing).toEqual([]);
   });
 
-  test("state patches preserve arrays and compare guards across optimistic Redis retries", async () => {
+  test("state patches preserve arrays and compare guards across concurrent writers", async () => {
     let current = { updatedAt: "before", status: "queued", stage: "queued", typekeyPaths: ["one"] as string[] };
-    let staged: string | undefined;
     let conflictOnce = true;
-    let unwatchCount = 0;
     const redis: StateRedis = {
       async get() { return JSON.stringify(current); },
       async set() { return "OK"; },
-      async watch() { return "OK"; },
-      async unwatch() { unwatchCount++; return "OK"; },
-      multi() {
-        return {
-          set(_key, value) { staged = value; return this; },
-          async exec() {
-            if (conflictOnce) {
-              conflictOnce = false;
-              current = { ...current, stage: "external-update" };
-              return null;
-            }
-            current = JSON.parse(staged!) as typeof current;
-            return [[null, "OK"]];
-          },
-        };
+      async eval(_script, _keyCount, _key, expected, next) {
+        if (conflictOnce) {
+          conflictOnce = false;
+          current = { ...current, stage: "external-update" };
+        }
+        if (JSON.stringify(current) !== expected) return 0;
+        current = JSON.parse(String(next)) as typeof current;
+        return 1;
       },
     };
     const store = new RedisStateStore<{ updatedAt: string; status: string; stage: string; typekeyPaths: string[] }>(redis, id => `state:${id}`, 60);
@@ -150,8 +141,24 @@ describe("reader API v1 contract", () => {
     current = { ...current, status: "cancelling" };
     expect(await store.patch("job", { status: "rate-limited" }, [], { status: "downloading" })).toBeNull();
     expect(current.status).toBe("cancelling");
-    expect(unwatchCount).toBe(1);
   });
+
+  test("concurrent patches on one connection never lose an update", async () => {
+    let stored = JSON.stringify({ updatedAt: "t0", a: 0, b: 0, c: 0 });
+    const redis: StateRedis = {
+      async get() { await Promise.resolve(); return stored; },
+      async set() { return "OK"; },
+      async eval(_script, _keyCount, _key, expected, next) { if (stored !== expected) return 0; stored = String(next); return 1; },
+    };
+    const store = new RedisStateStore<{ updatedAt: string; a: number; b: number; c: number }>(redis, id => id, 60);
+    await Promise.all([store.patch("x", { a: 1 }), store.patch("x", { b: 2 }), store.patch("x", { c: 3 })]);
+    expect(JSON.parse(stored)).toMatchObject({ a: 1, b: 2, c: 3 });
+  });
+
+  test("a patch that keeps conflicting fails as unavailable instead of looping", async () => {
+    const redis: StateRedis = { async get() { return JSON.stringify({ updatedAt: "t" }); }, async set() { return "OK"; }, async eval() { return 0; } };
+    await expect(new RedisStateStore<{ updatedAt: string }>(redis, id => id, 60).patch("x", {})).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  }, 20_000);
 
   test("bulk-deletes S3 prefixes in provider-sized batches and keeps the adapter fallback", async () => {
     const batchSizes: number[] = [];

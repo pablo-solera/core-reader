@@ -4,7 +4,7 @@ import { createKeyspace } from "./keyspace.js";
 export type JobRepository<T extends { updatedAt: string }> = {
   get(requestId: string): Promise<T | null>;
   create(requestId: string, state: T): Promise<void>;
-  /** Merges `patch` atomically (optimistic WATCH/MULTI); null when the request is gone. */
+  /** Merges `patch` atomically (compare-and-set on the stored text); null when the request is gone. */
   patch(requestId: string, patch: Partial<T>, deletedKeys?: string[]): Promise<T | null>;
   remove(requestId: string): Promise<void>;
 };
